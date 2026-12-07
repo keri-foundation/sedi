@@ -3392,7 +3392,115 @@ IarSchema = \
 }
 ```
 
+## SEDI Bulk Updates and Anchoring Using SIT SMT and a Master Registry
 
+###  SAIDed Information Tree (Sparse Merkle Tree) Library
+
+A SAIDed Info Tree (SIT) is a shallow verifiable Map (Sparse Merkle Tree) SMT where
+the structure metadata of each part of the tree (namely the part's path plus tree
+metadata) is included in each part's hash.
+
+The approach of digesting data and using that digest as a content-addressable
+identifier that is the index into the verifiable map is an extension of the
+SAID approach. A SAID is a self-contained content-addressable identifier.
+When the tree structure is itself digested to form the digests (hashes) in the
+tree, then the Tree is itself a tree of SAIDs and the root digest (hash) is a
+SAID of the whole tree. This is exactly the SAID approach to managing data.
+
+Thus we generalize the verifiable map as a SAIDed Information Tree or SIT.
+
+We use CESR encodings throughout the tree for the cryptographic digests.
+This provides both cryptographic agility and increased collision resistance.
+
+The most important concept needed to understand a SIT relative to other sparse
+Merkle tree algorithms is that a SIT grows from the root down by stretching the
+node space between nodes to allow leaves to be inserted. A node is inserted
+in a way that maximizes the shrink of the tree (thereby maximizing its potential
+to stretch). This is done by including the node's prefix in the index (key) space
+in the tree. This prefix (limb and span) fixes the node's absolute location in
+the tree once inserted. Other nodes and leaves can be inserted above or below it, 
+but the node itself never moves in an absolute sense. This ensures the essential
+verifiable map property that the same set of leaves always results in the same
+root digest no matter the insertion order of the leaves.
+
+Using CESR enables a tree or parts of a tree to be streamed in a CESR stream
+in either compact CESR binary or readable text mode. CESR streams can be attached to KERI
+messages, or stored in a database. Each set of data elements uses a special
+group code when included in a CESR stream. Each element uses a CESR primitive code
+appropriate to the element type.
+
+Security is based on the concept of partitioning the input space to the cryptographic
+digest algorithm used to compute the node and leaf digests (hashes). This concept
+is developed in the security analysis section of the paper:
+[Efficient Sparse Merkle Trees](https://eprint.iacr.org/2016/683.pdf)
+
+Tree metadata associated with each tree
+- The type of digest algorithm used to create the SAIDs for each node and leaf.
+  The CESR encoding of each digest includes this code
+  Partitioning the digest input space per algorithm increases collision resistance
+  and ensures that only digest using the same algorithm are ever used to generate
+  the root digest (hash).
+
+Tree metadata stored once per tree but digested with each part includes:
+- The type of part, either a leaf or a node. This partitions the hash input space
+  to improve collision resistance between node hashes and leaf hashes.
+
+- A high entropy (cryptographic strength) universally unique tree identifier TUID.
+  The TUID can embed name-spacing components in addition to a salty-nonce component.
+  The TUID partitions the digest input space per tree; this improves collision
+  resistance of all hashes in the tree vis-à-vis hashes for other trees with a
+  different TUID.
+
+Data stored with each node part includes:
+- SAID of node as key to its storage
+- span of limb of node
+- limb of node as its prefix
+- left child SAID
+- right child SAID
+
+Data stored with each leaf part includes:
+- SAID of leaf as key to its storage
+- span of limb of leaf (to enable different sized trees)
+- limb of leaf
+
+Note that the SAID of the leaf is computed over the SAID of its info so there is
+no need to store it with the leaf. However, a separate conventional database
+key-value store is used to store the mapping between leaf SAID and its info SAID
+and another to store the actual info indexed by its info SAID.
+
+Further note: Although for a given SIT, the same digest algorithm must be used to
+compute the said of each node and leaf, which are in turn used to compute the
+root said (digest) in order to avoid a collision attack using two different digest
+algorithms, any information associated with a leaf via the information's SAID
+can use a different digest algorithm. To clarify, the actual leaf said is computed
+using the tree-wide digest algorithm, not the information-specific digest algorithm.
+While each leaf's info hash SAID digest type is individually encoded.
+This approach balances security with versatility as a data map.
+
+###  SIT Incremental Bulk Updates
+
+The following diagram shows how a content-addressable verifiable map can be constructed from successive incremental updates from sets of leaves, where each set creates a bulk update SIT which is then merged into the main SIT tree.
+
+
+![SIT_Updates](assets/SIT_Updates.png)
+
+
+###  Using a Master Registry to Manage both Bulk Anchoring and Bulk Updates using SITs
+
+Given a sequence of update SITs, each constructed from a set of leaves that are then merged into the main tree, it is desirable to track those update SITs so that a set of observers can all be synchronized. If the tracking is via a verifiable append-only event log, i.e., a registry of events, where each event tracks the root digest of the main tree as updated by the update trees, which are known by their root digests. Any observer can be assured of being synchronized merely by reading the log and updating, without having to compare state with each other. The state of the registry is the global state. As long as each observer stays synchronized with that registry, it is synchronized with all other observers that are likewise synchronized. A verifier can also compare the master registry state against any observer's copy of the main tree root digest to verify that observer state.
+
+A proof of inclusion/exclusion of a leaf for a given main root is unique; therefore, a dishonest observer can't forge a verifiable proof for a given root digest node and a given leaf.
+
+Essentially, each event in each registry for each SEDI ACDC contributes a leaf to the Main tree.  That contribution is made as part of a bulk update. A given set of ACDC registries, during a bulk update time window, contributes an event to the bulk update set of leaves. This set of leaves forms a bulk update tree with a bulk update root. This update root is then anchored in the master registry as an event, which is anchored in the Issuer's KEL. This is a bulk anchor. A single event in the Issuer's KEL anchors all the registry events for a given bulk update set of ACDC registry events. Upon the expiration of the next bulk update window, all the ACDC registry events since the last bulk update are collected to form another bulk update tree. The root of this tree is anchored in an event in the Master registry, which event is in turn anchored in the Issuer's KEL, and so on.
+
+With vacuous placeholder events, the Issuer can randomly create events for ACDC registries that have not changed state. This can be done to make bulk updates uncorrelated with ACDC state. This means a third party can't correlate a given ACDC registry event entry in a bulk update with an actual state change because they never see the unblinded state. An Observer under the control of a Verifier can only see the state of ACDCs it verifies, not the full ACDC state seen by other Observers controlled by other Verifiers. When using bulk issuance, where the SEDI Citizen partitions its contexts by which AIDs it uses with which verifiers, even colluding verifiers can't correlate.
+
+This process is shown in the following diagram:
+
+![Bulk_Update_MasterReg_SIT](assets/Bulk_Update_MasterReg_SIT.png)
+
+
+The keripy library includes tests showing how to use the SIT library with the Blinded registry library to build bulk update functionality.
 
 ## SEDI ACDC Usage Examples
 
