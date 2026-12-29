@@ -1,6 +1,6 @@
 # SEDI Implementation Guide — Part 1: SEDI Credentials and Exchange
 
-version 0.2.4  2026/12/17
+version 0.3.1  2026/12/17
 
 This is Part 1 of the [SEDI Implementation Guide](README.md). Part 2, [KERI Infrastructure Stack](keri_stack_guide.md), describes the services that run SEDI in practice. Part 3, [Deploying the KERI Stack](deployment_guide.md), covers host-agnostic deployment.
 
