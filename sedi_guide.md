@@ -1,24 +1,57 @@
-# SEDI Implementation Guide
+# SEDI Implementation Guide — Part 1: SEDI Credentials and Exchange
 
-version 0.3.0  2026/12/29
+version 0.3.1  2026/12/17
+
+This is Part 1 of the [SEDI Implementation Guide](README.md). Part 2, [KERI Infrastructure Stack](keri_stack_guide.md), describes the services that run SEDI in practice. Part 3, [Deploying the KERI Stack](deployment_guide.md), covers host-agnostic deployment.
 
 ## Introduction
-The term ACDC stands for Authentic Chained Data Container. It is the supporting format and protocol used for SEDI. The ACDC protocol is an open standard with open-source tooling. The ACDC specification is dependent on and leverages both the KERI and CESR specifications. The specifications may be found here [ACDC Specification](https://trustoverip.github.io/kswg-acdc-specification/), [KERI Specification](https://trustoverip.github.io/kswg-keri-specification/), and [CESR Specification](https://trustoverip.github.io/kswg-cesr-specification/). Working code that generates the schemas and ACDC examples can be found here [Working example generation code](https://github.com/WebOfTrust/keripy/tree/main/tests/sedi).
 
-In this guide, the term *citizen* refers to persons issued State Endorsed Digital Identity (SEDI) entitlements. In some cases, a *citizen* may not technically be a citizen but may be a visitor or have temporary residence status.  The term *citizen* is used generically to refer to anyone who receives a SEDI, i.e., a citizen-sourced, state-endorsed digital identity. When more specificity is required, the guild will further qualify the citizen status. Fields in a citizen's core identity ACDC provide their citizenship status. The term *State* (capitalized) refers to the *State of Utah* or another state running a SEDI program using the ACDCs outlined in this guide. An *entitlement* generally refers to an ACDC issued by the State or one of its delegated agents. An entitlement may be a credential or license or some other instrument. 
+The target audience for this guide is SEDI implementers, i.e. the engineers building wallets, credential issuing systems, and verification systems. It assumes familiarity with the SEDI program, as well as the KERI protocol and ecosystem.
 
-The key detail in SEDI is that the citizen's identifier is an AID (autonomic IDentifier) that the citizen fully controls. An AID is a cryptographically derived pseudonym or cryptonym for short. Control over the AID cryptonym is via private cryptographic keys. Whoever controls the keys controls the identifier. Euphemistically, AIDs support the concept of "my keys, my identity or not my keys, not my identity". This requires citizens to manage their keys. KERI (Key Event Receipt Infrastructure) is an open protocol that lets any entity fully control its identity (identifiers) through a fault-tolerant, decentralized key management infrastructure. ACDCs are built on top of KERI. 
+### Protocol stack
 
-The State and its agents all have their own AIDs. They use these to issue entitlements to citizens.
-A citizen can then present a State-issued entitlement to a 2nd party, which can cryptographically verify that the State authentically issued it and that the citizen authentically presented it.
+KERI for SEDI is implemented on open standards. The KERI Foundation provides a suite of open-source libraries and services that is intended as reference or as scaffolding for a production deployment. Each layer in the stack has a distinct job:
 
-KERI and ACDCs support two unique, vitally important properties for SEDI. These are *perpetual identity* and *perpetually verifiable issuance*.  
+| Layer | Standard | Role in SEDI |
+|-------|----------|--------------|
+| **Key infrastructure** | [KERI](https://trustoverip.github.io/kswg-keri-specification/) | Autonomic identifiers (AIDs), key event logs (KELs), witnesses, watchers, and the mechanisms that keep control of an identifier perpetual despite key rotation |
+| **Wire encoding** | [CESR](https://trustoverip.github.io/kswg-cesr-specification/) | Encoding for cryptographic primitives and for the streams that carry KERI and ACDC messages |
+| **Credentials** | [ACDC](https://trustoverip.github.io/kswg-acdc-specification/) | The format for SEDI entitlements: attributes, edges (chained delegations), rules, graduated disclosure, and registry-backed dynamic state |
+| **Exchange** | [IPEX](https://trustoverip.github.io/kswg-acdc-specification/#issuance-and-presentation-exchange-ipex)| The conversation meta-protocol for negotiating disclosure and delivering credentials between issuer and issuee or holder and verifier |
+
+The term ACDC stands for Authentic Chained Data Container. It is the supporting format and protocol used for SEDI. The ACDC specification is dependent on and leverages both the KERI and CESR specifications. IPEX is a meta-protocol described in the ACDC spec. Working code that demonstrates ACDC examples using SEDI schemas and use cases can be found in the SEDI-specific collection in the [keripy test suite](https://github.com/WebOfTrust/keripy/tree/main/tests/sedi). Further details about the KERI infrastructure stack are covered in [Part 2](keri_stack_guide.md).
+
+### Properties required by SEDI
+
+KERI and ACDC support two unique, vitally important properties for SEDI. These are *perpetual identity* and *perpetually verifiable issuance*.  
 
 *Perpetual identity* means that the controller of the identifier(s) (AIDs) associated with that identity can maintain control in perpetuity despite continuing rotations of the keys that control those identifier(s) (AIDs). This property enables true decentralization of digital identity. True perpetual identity means a citizen does not rely on or remain beholden to trusted third parties (such as the State) to create and maintain control over their own digital identity. 
 
 *Perpetually verifiable issuance* means that an issuing entity such as the State can issue an endorsement from their identifier(s) (AIDs) that refer to a citizen's identifier(s) (AIDs) where such endorsement may be verified by some party in perpetuity despite continuing rotations of the Issuer's keys that control their own identifiers (AIDs). This property enables persistent entitlements whose lifespan is not limited by the cryptoperiod (lifespan) of their cryptographic keys. Once issued, a citizen can use the entitlement without continuing reliance on the State. This removes the centralizing force of entitlements that must be reissued on short time scales determined by the cryptoperiod of the Issuer keys, not the entitlement's legal requirements. Such cryptoperiod-driven reissuance essentially forces citizens to keep interacting with, and relying on, the State to use the entitlements. Such reliance would effectively defeat citizen control over their digital identity. Therefore, such reliance would conflict with the legal requirements set forth in the SEDI legislation. 
 
 Importantly, perpetually verifiable issuance implies that the issuance may be authenticated in perpetuity and that any entitlement issued, such as authorization to access resources, may also be verified in perpetuity. This perpetual verifiability of authentic issuance is independent of the authorization's active period. An entitlement may expire or be revoked, but its authentic issuance remains verifiable despite key rotations. In contrast, issuances whose authenticity depends on a given key state (and therefore does not survive a key rotation) are vulnerable to forgery should the key be compromised and therefore have, at best, ephemeral authenticity.
+
+### Terminology in this guide
+
+- ***Citizen*** means anyone who receives a SEDI entitlement. In some cases the person may not be a legal citizen (for example, a visitor or temporary resident). When more specificity is required, the guide qualifies the status. Fields in a citizen's core identity ACDC provide citizenship or legal-presence status.
+- ***State*** (capitalized) means the State of Utah, or another state running a SEDI program using the ACDCs outlined in this guide.
+- ***Entitlement*** means an ACDC issued by the State or one of its delegated agents—a credential, license, authorization, or similar instrument.
+
+The key detail in SEDI is that the citizen's identifier is an AID (autonomic IDentifier) that the citizen fully controls. An AID is a cryptographically derived pseudonym or cryptonym for short. Control over the AID cryptonym is via private cryptographic keys. Whoever controls the keys controls the identifier. Euphemistically, AIDs support the concept of "my keys, my identity or not my keys, not my identity". This requires citizens to manage their keys. KERI (Key Event Receipt Infrastructure) is an open protocol that lets any entity fully control its identity (identifiers) through a fault-tolerant, decentralized key management infrastructure. ACDCs are built on top of KERI. 
+
+### What is Covered
+
+This document (part 1) covers the following:
+| Section | Contents |
+|---------|----------|
+| [Root-of-Trust and Chain-of-Authority](#root-of-trust-and-chain-of-authority) | Root AID, ACDC-based delegation through Organizational Units and Issuing Agents, and the identity-assurance binding of a natural person to an AID |
+| [Infrastructure](#infrastructure) | Abstract KERI and ACDC infrastructure roles (witnesses, watchers, registrars, observers); Part 2 maps these to concrete services |
+| [ACDC Graduated Disclosure](#acdc-graduated-disclosure) | Nested partial disclosure and selective disclosure as used by SEDI entitlements |
+| [SEDI ACDC Schemas](#sedi-acdc-schemas) | Schemas for organizational units, issuing agents, core identity, residence, age, biometrics, guardianship, presentations, AID replacement, and proofing receipts |
+| [Bulk Issuance](#sedi-bulk-issuance) | How a Citizen authorizes the State to bulk-issue copies of a SEDI ACDC to a set of Citizen AIDs, and the Bulk Issuance Authorization schema |
+| [Bulk Updates and Anchoring](#sedi-bulk-updates-and-anchoring-using-sit-smt-and-a-master-registry) | Efficient anchoring of many registry events with SITs and a master registry, while preserving herd privacy |
+| [SEDI ACDC Usage Examples](#sedi-acdc-usage-examples) | IPEX issuance and presentation examples built on the schemas |
+| [Conclusion](#conclusion) | How the credential model, disclosure rules, and exchange patterns fit together |
 
 ## Root-of-Trust and Chain-of-Authority
 
@@ -62,6 +95,8 @@ The schema along with an example ACDC for the IAL3 proofing session receipt is p
 
 ## Infrastructure
 
+The diagrams below show the abstract infrastructure roles. [Part 2: KERI Infrastructure Stack](keri_stack_guide.md) maps those roles to concrete KERI Foundation services (witnesses, watchers, mailbox, registrar, observer, and boot), and [Part 3: Deploying the KERI Stack](deployment_guide.md) explains how to deploy them on any host platform.
+
 ### KERI Infrastructure
 
 ![KERI_Infrastructure](assets/KERI_Infrastructure.png)
@@ -96,11 +131,15 @@ To clarify, ACDCs that do not have dynamic state, i.e., are non-revocable but ma
 
 Cache timing and refresh design becomes part of the ecosystem governance framework to account for applications where a Verifier might not be able to update its cached copy of the registry state for some time (hours or days). The legal policy in those cases needs to be defined.
 
-The diagram above shows two infrastructure services relevant to ACDC dynamic state registries. The first is a Registrar service. This service is maintained by any Issuer of any ACDCs with dynamic state. The second is an Observer network. Verifiers of ACDCs with dynamic state maintain this. The Observer network caches ACDC state with a cache refresh period (which may be specific to a given ACDC type, as determined by its Ecosystem Governance Framework). When a Verifier receives a presentation from a Citizen of a SEDI ACDC or graph (chain) of ACDCs where any have dynamic state and hence have a registry, the Verifier consults the observer network to find the latest state for that ACDC so presented. 
+The diagram above shows two infrastructure services relevant to ACDC dynamic state registries. 
+
+The first is a Registrar service. This service is maintained by any Issuer of any ACDCs with dynamic state. The issuer wallet creates the registry events, groups them in a bulk anchor sealed in the issuer KEL, later builds the bulk-update credential tree, and pushes the finished published batch to the registrar. The registrar holds no issuer keys. It verifies that batch, keeps a copy, and serves it to observers. The registrar public plane serves published batches. Anchored-but-not-yet-updated registry state is readable on the registrar private API by the issuer and the issuee of that registry. 
+
+The second is an Observer network. Verifiers of ACDCs with dynamic state maintain this. The Observer network caches ACDC state with a cache refresh period (which may be specific to a given ACDC type, as determined by its Ecosystem Governance Framework). When a Verifier receives a presentation from a Citizen of a SEDI ACDC or graph (chain) of ACDCs where any have dynamic state and hence have a registry, the Verifier consults the observer network to find the latest state for that ACDC so presented. Concrete service APIs and the publish sequence are in [Part 2](keri_stack_guide.md#publishing-credential-status-through-bulk-updates). 
 
 Suppose, for example, that driver's licenses have a validity resolution of one day. That means a revoked driver's license is invalid for the next 24-hour period beginning at midnight on the day the State issues the revocation event. The revocation takes effect the next day. This is the revocation date. To catch any driver's license revocations without loss, the observer contacted by that Verifier must refresh its caches at midnight each day.  Then, even if a network outage occurs during the next 24-hour period, the observer will correctly report the revocation state. Special allowance may be made for law enforcement operating in network-denied environments that prevent them from updating their observer caches for periods longer than 24 hours.
 
-The observer network's main purpose is to isolate requests from Verifiers of dynamic ACDC state at the point of validation from the Issuer. The observer network prevents the State from observing, without legally repressed collusion with Observers, when, where, and to whom a Citizen presents their SEDI ACDCs.The Registrar updates the observer network in bulk, thereby providing herd privacy to the observer network. 
+The observer network's main purpose is to isolate requests from Verifiers of dynamic ACDC state at the point of validation from the Issuer. The observer network prevents the State from observing, without legally repressed collusion with Observers, when, where, and to whom a Citizen presents their SEDI ACDCs. The issuer publishes finished bulk updates through the registrar, and observers sync those published batches, thereby providing herd privacy to the observer network. 
 
 ## ACDC Graduated Disclosure
 
@@ -372,6 +411,7 @@ The following table provides the schema ID  `$id` field and a description. ACDCs
 | EGcqmkrnaQz8F1PEekLOaySiW-uDaJ0SfoqtSuqCvEif | SEDI Bespoke Combined Presentation |
 | EPVlX-S-eWERGiXJmb7FcW75I4J08ptQ-jGglq4VRwou | SEDI AID Replacement |
 | EFAB6k77bXHs6bg9PORW7UYF79GD_OuEcEjmBpwhcfRN | SEDI Identity Assurance Proofing Session Receipt |
+| EFcC48RyJKClqRrjRaIX3kiBTcmQOM0e2JiFoxv2EuJ2 | SEDI Bulk Issuance Citizen to State Authorization |
 
 
 
@@ -3412,6 +3452,12 @@ Authentication on the citizen's issuance via its primary AID lets the State veri
 
 For each member of the set of bulk-issued AIDs provided in the 'aids' field, the State makes an IPEX '/ipex/offer/bulk' to that AID. The Citizen then agrees '/ipex/agree/bulk' to that offer and authenticates that agree message using the key state of the associated bulk-issued AID. This allows the state to verify that the citizen that controls the primary AID also controls the bulk-issued AIDs.
 
+After the State grants a bulk-issued ACDC, the Issuee keeps the issuance pending and does not send admit until the wallet can verify that the credential has been registered. Registration becomes verifiable after the issuing agent's **bulk anchor**: the issuing agent groups registry events and seals them in its KEL. That seal can happen on a shorter period than the later **bulk update**, the publication window that folds those anchors into the tree observers serve. The two clocks are unsynchronized. The Issuee verifies the bulk anchor and does not wait for the public update.
+
+The Issuee wallet reads the registrar **private** API and keeps checking until the bulk anchor is present. The MVP default is a periodic poll, e.g. once a minute. After that verification, the wallet sends admit and the IPEX transaction ends.
+
+Private reads are authenticated by an AID signature and authorized by AID and registry. Only the issuer and the issuee of that registry may read its private status. A Citizen starts with the primary AID; a bulk-issued AID of that Citizen may also sign. A Verifier or vendor cannot use this path. Presentation and public status checks stay on observers. Non-bulk issuance keeps the stronger in-session path: verify anchored registry state before admit.
+
 The 'primary' edge in the bulk issuance authorization ACDC points to a SEDI ACDC issued by the State to the Citizen's primary AID. This both indicates what type (schema) of SEDI ACDC to be bulk issued and proves to the State that the Citizen has verifiably already received one from the State.  The initial issuance of the primary SEDI ACDC and the bulk-issued copies could both be issued in one session; they would just happen in order. Any subsequent bulk issuances that add to the bulk-issued set would be verifiable against the DAG presentation with the edge to the primary SEDI. Effectively, via this edge, the bulk-issued authorization ADCD is a verifiable delegation chain of authority that starts with the state, delegates to the citizen who then delegates back to the state.
 
 The standard IPEX exchange protocol handles delegated issuances.
@@ -3717,13 +3763,15 @@ The following diagram shows how a content-addressable verifiable map can be cons
 
 ###  Using a Master Registry to Manage both Bulk Anchoring and Bulk Updates using SITs
 
-Given a sequence of update SITs, each constructed from a set of leaves and merged into the main tree, it is desirable to track those update SITs so a set of observers can be synchronized without each contacting the others. If the tracking is via a verifiable append-only event log, i.e., a registry of events, where each event tracks the root digest of the main tree as updated by the update trees, which are known by their root digests, then any set of observers can be assured to be synchronized, without having to compare state with each other, merely by reading the log and updating their local copy. The registry state is the global state. As long as each observer stays synchronized with that registry, it is synchronized with all other observers that are likewise synchronized. A verifier can also compare the master registry state against a given observer's copy of the main tree root digest to verify that the observer's state is up to date at a point of verification.
+Two clocks operate here. A **bulk anchor** groups registry events and seals them in the Issuer's KEL. The Issuee can verify registration after that seal. A **bulk update** is the later publication window that collects the leaves from one or more bulk anchors into an update tree, folds that tree into the main tree, commits the update in the master registry, and publishes the batch to observers. Bulk anchors need not be synchronized to the bulk-update window. An Issuee finishing bulk issuance waits for the bulk anchor; a Verifier at presentation waits for the published bulk update that observers serve.
+
+Given a sequence of update SITs, each constructed from a set of leaves and merged into the main tree, it is desirable to track those update SITs so a set of observers can be synchronized without each contacting the others. If the tracking is via a verifiable append-only event log, i.e., a registry of events, where each event tracks the root digest of the main tree as updated by the update trees, which are known by their root digests, then any set of observers can be assured to be synchronized, without having to compare state with each other, merely by reading the log and updating their local copy. The registry state is the global state. As long as each observer stays synchronized with that registry, it is synchronized with all other observers that are likewise synchronized. A Verifier can also compare the master registry state against a given observer's copy of the main tree root digest to verify that the observer's state is up to date at a point of verification.
 
 A proof of inclusion/exclusion of a leaf for a given main root is unique; therefore, a dishonest observer can't forge a verifiable proof for a given root digest node and a given leaf.
 
-Essentially, each event in each registry for each SEDI ACDC contributes a leaf to the Main tree.  That contribution is made as part of a bulk update. During a bulk update time window, a given set of ACDC registries contributes an event to the bulk update set of leaves. This set of leaves forms a bulk update tree with a bulk update root. This update root is then anchored in the master registry as an event, which is anchored in the Issuer's KEL. This is a bulk anchor. A single event in the Issuer's KEL anchors all the registry events for a given bulk update set of ACDC registry events. Upon the expiration of the next bulk update window, all the ACDC registry events since the last bulk update are collected to form another bulk update tree. The root of this tree is anchored in an event in the Master registry, which event is in turn anchored in the Issuer's KEL, and so on.
+Essentially, each event in each registry for each SEDI ACDC contributes a leaf to the Main tree.  That contribution is made as part of a bulk update. During a bulk update time window, a given set of ACDC registries contributes an event to the bulk update set of leaves. Those leaves are the registry events already covered by the bulk anchors that landed since the last update. This set of leaves forms a bulk update tree with a bulk update root. This update root is then anchored in the master registry as an event, which is anchored in the Issuer's KEL. A single event in the Issuer's KEL then covers every registry event in that bulk-update set. Upon the expiration of the next bulk update window, all the ACDC registry events since the last bulk update are collected to form another bulk update tree. The root of this tree is anchored in an event in the Master registry, which event is in turn anchored in the Issuer's KEL, and so on. The issuer wallet performs this collection, tree construction, and KEL anchoring. The registrar receives the finished published batch and serves it so observers can synchronize. Until that publication, the Issuee of a newly issued credential reads the bulk-anchor status on the registrar private API.
 
-With vacuous placeholder events, the Issuer can randomly create events for ACDC registries that have not changed state. This allows bulk updates to be uncorrelated with ACDC state. This means a third party can't correlate a given ACDC registry event entry in a bulk update with an actual state change because they never see the unblinded state. An Observer under the control of a Verifier can only see the state of ACDCs it verifies, not the full ACDC state seen by other Observers controlled by other Verifiers. When using bulk issuance, where the SEDI Citizen partitions its contexts by which AIDs it uses with which verifiers, even colluding verifiers can't correlate.
+With vacuous placeholder events, the Issuer can randomly create events for ACDC registries that have not changed state. This allows bulk updates to be uncorrelated with ACDC state. This means a third party can't correlate a given ACDC registry event entry in a bulk update with an actual state change because they never see the unblinded state. An Observer under the control of a Verifier can only see the state of ACDCs it verifies, not the full ACDC state seen by other Observers controlled by other Verifiers. When using bulk issuance, where the SEDI Citizen partitions its contexts by which AIDs it uses with which Verifiers, even colluding Verifiers can't correlate.
 
 This process is shown in the following diagram:
 
@@ -3734,7 +3782,7 @@ The keripy library includes tests showing how to use the SIT library with the Bl
 
 ### Auditability and Pruning
 
-The master registry provides a verifiable, auditable log for managing incremental bulk updates to the main tree. When only insertions are allowed, then membership in any update tree is tantamount to membership in the main tree. Both roots are anchored via the associated update event anchor. This means that, as an optimization, a proof of inclusion in an update tree is equivalent to a proof of inclusion in the main tree.  On the other hand, if deletion updates are allowed, then the main tree can be pruned so that it does not grow without bound. Any ACDCs that can be retired can be pruned from the tree, limiting its growth rate; as Citizens age out and die, their entitlements can be retired from the main tree. They are still verifiable (albeit more cumbersome) by walking the audit log of updates. It tracks the roots of each update and the change to the main root after each update.  To clarify, the master registry's event SAIDs are anchored in the issuer KEL. The update events include a binding to the update set root and the new main tree root after the update. Each update is itself a tree with a root. Each master registry anchor provides a bulk anchor (one hash to anchor all the leaves).  This makes the architecture what the literature commonly calls a "verifiable, log-backed map". The verifiable log-backed map anchors the evolution of registry state for all ACDC registries controlled by a given issuer via the master registry.  To restate, the master registry is itself a verifiable audit log.  Because updates can be insertions or deletions, the main tree can be pruned by retiring the event state of a given ACDC without losing its auditability as an historically perpetually verifiable set of events.
+The master registry provides a verifiable, auditable log for managing incremental bulk updates to the main tree. When only insertions are allowed, then membership in any update tree is tantamount to membership in the main tree. Both roots are anchored via the associated update event anchor. This means that, as an optimization, a proof of inclusion in an update tree is equivalent to a proof of inclusion in the main tree.  On the other hand, if deletion updates are allowed, then the main tree can be pruned so that it does not grow without bound. Any ACDCs that can be retired can be pruned from the tree, limiting its growth rate; as Citizens age out and die, their entitlements can be retired from the main tree. They are still verifiable (albeit more cumbersome) by walking the audit log of updates. It tracks the roots of each update and the change to the main root after each update.  To clarify, the master registry's event SAIDs are anchored in the issuer KEL. The update events include a binding to the update set root and the new main tree root after the update. Each update is itself a tree with a root. Each master registry update seal covers every leaf in that update (one hash to anchor all the leaves).  This makes the architecture what the literature commonly calls a "verifiable, log-backed map". The verifiable log-backed map anchors the evolution of registry state for all ACDC registries controlled by a given issuer via the master registry.  To restate, the master registry is itself a verifiable audit log.  Because updates can be insertions or deletions, the main tree can be pruned by retiring the event state of a given ACDC without losing its auditability as an historically perpetually verifiable set of events.
 
 Basically, after retirement, the fast issuance/revocation step of doing an inclusion/exclusion proof against the main tree will always result in exclusion. But any extant external record of that retired ACDC's registry SAID can be used to find it in the audit log's set of trees. One has to walk the audit log and do inclusion/exclusion proofs against the set of update trees in the log in order to find a retired ACDC and verify that it was issued, etc.  
 
@@ -3846,7 +3894,7 @@ The usual IPEX sequence is apply → offer → agree → grant → admit. Either
 
 *Grant* is the Discloser's delivery of the negotiated ACDC variant(s), with registry proofs attached when the ACDC has an issuance registry. When it continues a negotiation, it is an `exn` whose prior is normally the agree (or the apply, when the parties skip offer and agree). A bare unsolicited grant opens the flow and is therefore an `xip`. The grant does not restate `q.dp`. The grant is already verifiable; admit is not required for validity.
 
-*Admit* is the Disclosee's acknowledgement of a grant. It is always an `exn`. It settles the exchange from the Disclosee's side and may seal that acknowledgement.
+*Admit* is the Disclosee's acknowledgement of a grant. It is always an `exn`. It settles the exchange from the Disclosee's side and may seal that acknowledgement. For bulk issuance, the Issuee withholds admit until the wallet has verified the bulk anchor through the registrar private API.
 
 *Spurn* is either party's rejection. It is always an `exn`. It ends the exchange at apply, offer, or agree without a grant, and may also reject a bare unsolicited grant (an opening grant `xip`).
 
@@ -4887,3 +4935,50 @@ The Age artifact is the Ward's Age ACDC issued by Issuing Agent B—not the Age 
 ```
 
 The Social artifact is the full Social Access Authorization ACDC Example. The Guardian ACDC, the Ward's Core Identity ACDC Example (Citizen as Ward), Issuing Agent B (for Age), Issuing Agent A (for Guardian), and the Organizational Unit travel as supporting artifacts along the `guardian`, `coreIdentity`, `utahAgent`, and `orgUnit` edges.
+
+### Which Example to Follow for Each Schema
+
+The five examples above teach the patterns; they do not repeat every schema. Each schema follows one of those patterns. The keripy tests listed are runnable references in [`tests/sedi`](https://github.com/WebOfTrust/keripy/tree/main/tests/sedi): `test_sedi.py::test_sedi_acdcs` builds every schema's ACDC (the fixtures behind the schema examples in this guide), and `test_ipex_sedi.py` runs them through IPEX.
+
+| Schema | Pattern to follow | Notes | keripy reference |
+|--------|-------------------|-------|------------------|
+| Organizational Unit | Example 1 (full-disclosure issuance with a registry) | Issued by the Root AID | `test_sedi_acdcs` |
+| Issuing Agent | Issuing Agent delegations | Issued by the Organizational Unit; also the artifact that anchors authority in later presentations | `test_sedi_acdcs` |
+| Identity Assurance Receipt | Example 2 (registry-less, signed by the Proofing Agent) | No `rd`; authenticated by the Proofer's signature | `test_signed_iar_through_ipex` |
+| Core Identity | Example 3 (full-disclosure issuance); Example 4 (nested in a presentation) | Declares a presentation registry (`a.rd`) | `test_core_sedi_offer_to_admit_flow_with_interleaved_kel_events` |
+| Age | Example 4 (partial disclosure of one aggregate element) | Edges to Core; may be issued by a different Issuing Agent than Core (Example 5) | `test_selective_sedi_grant_does_not_leak_hidden_fields` |
+| Residence | Example 3 to issue; Example 4 or 5 to present, with Core, Agent, and Unit as supporting artifacts | Every node that declares `rd` must carry its own presentation evidence; see [What a Verifier Must Reject](#what-a-verifier-must-reject) | `test_residence_sedi_supporting_dag_through_ipex` |
+| High Resolution Facial Image | Example 3 to issue; Example 4 to present | Issued by an Issuing Agent to the Citizen | `test_sedi_acdcs` |
+| Guardian | Example 3 to issue; Example 5 shows it as a supporting artifact | Issued by an Organizational Unit, authorizing a Citizen AID as Guardian of a ward AID | `test_sedi_acdcs` |
+| Social Access Authorization | Example 3 to issue (the Guardian is Issuer); Example 5 to present | Edges to the Guardian ACDC | `test_gal_and_wyn_bespoke_sedi_dags_through_ipex` |
+| Bespoke Combined Presentation | Example 5 | Holder is both Issuer and Issuee; `I2I` edges; no issuance registry. The Residence plus Guardian variant (Gal) follows the same construction as the Age plus Social Access variant (Wyn) | `test_gal_and_wyn_bespoke_sedi_dags_through_ipex` |
+| Replacement AID | Example 3 (issuance by an Issuing Agent) | Issuee is the new AID; `obsolete` names the AID it replaces; `I2I` edge to the Issuing Agent. Built in the fixture that replaces Wyn's AID with Ryn's | `test_sedi_acdcs` |
+| Bulk Issuance Authorization | [SEDI Bulk Issuance](#sedi-bulk-issuance), using Example 3's issuance exchange on `/bulk` IPEX routes | Citizen's primary AID is Issuer and a State Issuing Agent is Issuee; `aids` (and optional `prds`) list the bulk-issued AIDs from `index`; the `primary` edge (`I2I`) names the SEDI ACDC type to bulk-issue. The State then offers to each listed AID, and each agree is signed by that AID | `test_sedi_acdcs` |
+
+### What a Verifier Must Reject
+
+The examples above show the successful path. An implementation that verifies SEDI presentations must also refuse the cases below. Each is exercised by a keripy test in `test_ipex_sedi.py`; the keripy IPEX handlers enforce them, and a Verifier built on other code must reproduce them. In every Grant refusal below, the Grant is not saved, not escrowed, and the Verifier's application is never notified. The one exception is the final row, where the Grant is held in escrow.
+
+| Condition | Required outcome | keripy test |
+|-----------|------------------|-------------|
+| A credential does not validate against its schema (SAID-identified, as in the [Schema Table](#schema-table)) | Issuer: refuse to issue and leave the registry unchanged. Verifier: refuse the Grant even when the issuer's registry events are themselves valid | `test_sedi_issuer_rejects_schema_invalid_credential`, `test_ipex_v2_rejects_schema_invalid_sedi_with_valid_issuer_registry` |
+| The authority chain is not disclosed (a Core presented without its Issuing Agent and Organizational Unit artifacts) | Refuse. Issuance authenticity is only established by walking the chain back to the Root AID | `test_core_sedi_rejects_missing_authority_chain` |
+| The presentation evidence is bound to a different Grant | Refuse. A presentation registry proof binds one Grant SAID; it cannot be reused for another message | `test_sedi_rejects_presentation_proof_for_different_grant` |
+| A node declares a presentation registry (`rd`) but carries only its issuer proof | Refuse. Every node that declares `rd` needs its own presentation evidence, including a nested Core whose `a.rd` the origin does not declare | `test_residence_sedi_requires_every_rd_node_to_bind_grant`, `test_residence_sedi_uses_nested_core_presentation_registry` |
+| An edge operator such as `I2I` does not hold (the edge declares an issuer/issuee relationship between nodes that is false) | Refuse permanently, even when every proof is present and authentic | `test_residence_sedi_rejects_invalid_issuee_relationship` |
+| KEL evidence referenced by a presentation proof has not yet arrived | **Escrow, do not refuse.** Hold the complete Grant until the referenced KEL event arrives, then replay it and accept | `test_sedi_grant_escrows_for_presentation_anchor` |
+
+Two further behaviors matter for any long-running exchange. Key rotations by the Holder or the Verifier between messages must not break verification: each side synchronizes only the new KEL events (`test_sedi_flow_survives_holder_and_verifier_rotations`, `test_core_sedi_offer_to_admit_flow_with_interleaved_kel_events`). And selective disclosure must not leak: hidden fields stay as digests on the wire, never as plaintext in an artifact the Verifier did not ask for (`test_selective_sedi_grant_does_not_leak_hidden_fields`).
+
+The refuse-versus-escrow distinction is the one implementers most often get wrong. "I cannot verify this yet because evidence is missing" is escrow. "I have all the evidence and it fails" is a permanent refusal.
+
+## Conclusion
+
+SEDI entitlements work when the following are true:
+- The Citizen controls the AID
+- The State issues chained ACDCs from a published root of trust
+- A Verifier can check authentic issuance without phoning the issuer.
+
+KERI and ACDC make this possible for SEDI by providing the mechanisms for perpetual identity and perpetually verifiable issuance--both critical for a viable SEDI infrastructure. Graduated disclosure lets a presentation reveal only what the Verifier needs. Registry state, bulk anchors, bulk updates, and observers keep issuance and revocation current. A presentation stays an observer query.
+
+The schemas, bulk-issuance authorization, and IPEX examples in this part are the credential and exchange contract. [Part 2](keri_stack_guide.md) maps that contract onto the KERI services that host key history, messages, and published registry state. [Part 3](deployment_guide.md) covers deploying those services. An implementer who follows the issuance, presentation, and refusal rules above has the SEDI credential path this guide is meant to support.
