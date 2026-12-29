@@ -386,7 +386,7 @@ sequenceDiagram
   R->>R: Verify and log batch
   O->>R: Published batches (public)
   O->>Wt: Fetch issuer KEL
-  O->>O: ingestSitBatch; store sitProofs
+  O->>O: ingestSitBatch and store sitProofs
 ```
 
 ### Verifying a presentation
