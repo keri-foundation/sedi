@@ -17,8 +17,8 @@ The services covered here are:
 | [witness-hk](https://github.com/keri-foundation/witness-hk) | `witopnet` | Witnesses: receipt, store, and serve KELs |
 | [watcher-hk](https://github.com/keri-foundation/watcher-hk) | `watopnet` | Watchers: observe KELs for duplicity |
 | [kf-mailbox](https://github.com/keri-foundation/kf-mailbox) | `kf-mailbox` | Store-and-forward messaging between wallets |
-| [kf-registrar](https://github.com/keri-foundation/kf-registrar) | `kf-registrar` | Hosts the issuer Hab and registry state, builds SITs (`stageBulk`), publishes after the issuer KEL anchor (`finalizeBulk`) |
-| [kf-observer](https://github.com/keri-foundation/kf-observer) | `kf-observer` | Syncs complete `publishedBatches`; verified status and SIT proofs for wallets and verifiers |
+| [kf-registrar](https://github.com/keri-foundation/kf-registrar) | `kf-registrar` | Accepts issuer-published credential tree (SIT) batches, verifies them, and serves them to observers |
+| [kf-observer](https://github.com/keri-foundation/kf-observer) | `kf-observer` | Syncs complete published batches; verified status and SIT proofs for wallets and verifiers |
 | [kf-boot](https://github.com/keri-foundation/kf-boot) | `kf-boot` | Onboarding, discovery, and allocation of hosted witnesses, watchers, and mailboxes |
 
 All of these services sit on [keripy](https://github.com/WebOfTrust/keripy), the Python KERI reference implementation. They are separate packages, not a single monolith, and each can be deployed independently.
@@ -69,7 +69,7 @@ In this stack those roles are concrete services:
 | Registrar | `kf-registrar` |
 | Observer | `kf-observer` |
 
-A registrar has an **admin side**, where issuer tooling creates unpublished child TEL events and drives `stageBulk` / `finalizeBulk` against the issuer Hab the registrar hosts, and a **public side**, which exposes only events that belong to a published bulk update (`publishedBatches`, `publishedBulk`, `publishedTel`). An unpublished event is invisible on the public side, as if it did not exist. An observer syncs those published batches, verifies them against the issuer KEL, derives and stores `sitProofs`, and answers queries.
+The issuer wallet builds each bulk-update SIT with keripy `Registrar`, anchors the seal in its own KEL, and finalizes the batch. A registrar has an **admin side**, where the wallet pushes the finished `PublishedBatch`, and a **public side**, which serves only batches the registrar has accepted. Unpublished events stay in the issuer wallet and never reach the registrar. An observer syncs those published batches, verifies them against the issuer KEL, derives and stores `sitProofs`, and answers queries.
 
 Holder wallets and verifiers talk to **observers**, never to the registrar. Only issuer tooling uses the admin plane. The public bulk-update feed is available to any observer; privacy comes from publishing only mixed, published state, not from restricting who may read it.
 
@@ -103,14 +103,14 @@ The stack serves three client roles. One wallet product can play all three; what
 | Role | What it does | Stack services it uses |
 |------|--------------|------------------------|
 | **Holder** (citizen wallet) | Holds keys and AIDs, receives ACDCs, presents them to verifiers | `kf-boot` for onboarding; allocated witnesses, watchers, and mailbox |
-| **Issuer** (State, Organizational Unit, Issuing Agent) | Issues ACDCs; creates registry events; stages bulk updates; anchors the update seal in its own KEL; drives publish | Its own witnesses; the **registrar** (which hosts the issuer's Hab and registry state); mailbox for IPEX delivery |
+| **Issuer** (State, Organizational Unit, Issuing Agent) | Issues ACDCs; creates registry events; builds bulk-update SITs; anchors the update seal in its own KEL; pushes the finished batch | Its own witnesses; the **registrar** public and admin planes; mailbox for IPEX delivery |
 | **Verifier** | Receives presentations, verifies issuance and current state, including bulk-update proofs | **Observer** for status and SIT proofs; witnesses and watchers for key state; mailbox for IPEX delivery |
 
 Every useful wallet must be able to verify issuances, present, and verify presentations, because any peer-to-peer interaction makes the receiving party a verifier. Bulk issuance and bulk updates are enterprise-issuer functions; most holders never need them, but almost everyone must be able to verify a credential whose registry is maintained by bulk updates.
 
-The registrar and observer are back-end services, not wallet components. The registrar process runs the issuer's keripy `Regery` and holds the issuer Hab, so it is the only place that can sign for the issuer and anchor in the issuer's KEL. It keeps unpublished TEL state private, builds bulk-update SITs (`stageBulk`), and publishes after the issuer Hab anchors the update seal (`finalizeBulk`). Issuer operators and tooling drive it through the admin plane. Citizen presentation wallets do not run the bulk path.
+The registrar and observer are back-end services, not wallet components. The issuer wallet holds the issuer Hab, builds bulk-update SITs (`stageBulk`), anchors the update seal, finalizes the batch (`finalizeBulk`), and pushes the published batch to the registrar. The registrar holds no issuer keys. It verifies each pushed batch and serves accepted batches to observers. Citizen presentation wallets do not run the bulk path.
 
-[Locksmith](https://github.com/keri-foundation/locksmith) is the KERI Foundation reference wallet and can fill all three roles. As an issuer it can embed keripy's `Registrar` in its own process (the same create → stage → anchor → finalize sequence), or an enterprise issuer can run `kf-registrar` and drive its admin plane.
+[Locksmith](https://github.com/keri-foundation/locksmith) is the KERI Foundation reference wallet and can fill all three roles. As an issuer it embeds keripy's `Registrar` and pushes finished batches to `kf-registrar`.
 
 ## Stack Map
 
@@ -154,12 +154,12 @@ flowchart TB
   Holder --> Wit
   Holder --> Mbx
   Issuer --> Wit
-  Issuer -->|"admin: create events, stageBulk, finalizeBulk"| Reg
-  Reg -->|"hosted issuer Hab anchors seal in KEL"| Wit
+  Issuer -->|"KEL anchor of bulk-update seal"| Wit
+  Issuer -->|"admin: push PublishedBatch"| Reg
   Verifier --> Wat
   Verifier --> Mbx
   Verifier --> Obs
-  Obs -->|"public: publishedBatches, publishedTel"| Reg
+  Obs -->|"public: published batches and member TEL"| Reg
   Obs --> Wit
 ```
 
@@ -172,16 +172,16 @@ flowchart TB
 | Wallet | Witness **public** | Register, receipt KEL events, resolve OOBIs |
 | Wallet | Watcher **public** | Introduce observed AIDs; query observed key state |
 | Wallet | Mailbox **public** | Deposit and poll store-and-forward CESR (for example IPEX) |
-| Issuer operator / tooling | `kf-registrar` **admin** | Create registries; create unpublished child TEL events; `privateHead`; `stageBulk`; anchor; `bulkStatus`; `finalizeBulk` |
-| `kf-registrar` (hosted issuer Hab) | Witness **public** | Receipt the KEL interact that anchors the bulk-update seal returned by `stageBulk` |
-| `kf-observer` | `kf-registrar` **public** | Sync `publishedBatches` (and member `publishedTel` / proofs) |
+| Issuer wallet / tooling | Witness **public** | Anchor the bulk-update seal in the issuer KEL |
+| Issuer wallet / tooling | `kf-registrar` **admin** | Push a finished `PublishedBatch` and read accepted batches |
+| `kf-observer` | `kf-registrar` **public** | Sync published batches and member TEL events |
 | `kf-observer` | Witness **public** | Fetch issuer KELs to verify master-registry anchors |
 | Verifier | `kf-observer` | Credential status, registry events, and SIT inclusion proofs |
 
 Two planes stay intentionally separate:
 
 1. **Account plane.** `kf-boot` allocates witnesses, watchers, and mailboxes. It does **not** configure or allocate the registrar or observer.
-2. **Credential-status plane.** Issuer tooling drives the registrar admin plane (create, stage, anchor, finalize); observers sync `publishedBatches`; verifiers query observers only.
+2. **Credential-status plane.** The issuer wallet builds, anchors, and finalizes each batch, then pushes it to the registrar admin plane; observers sync published batches; verifiers query observers only.
 
 ## Services
 
@@ -260,42 +260,30 @@ Sections below follow dependency order: foundational KEL services first, then me
 | **Repo** | [keri-foundation/kf-registrar](https://github.com/keri-foundation/kf-registrar) |
 | **Process** | `kf-registrar` |
 | **What it is** | ACDC registry registrar for an issuer |
-| **SEDI purpose** | Hold an issuer's registry state, keep unpublished events private, build bulk-update SITs, and publish bulk updates for observers, preserving herd privacy |
+| **SEDI purpose** | Host issuer-published bulk-update batches and serve them to observers, preserving herd privacy |
 | **Typical count** | One per issuer deployment; one registrar serves both bulk-updated and ordinary registries |
 
 **Owns:**
 
-- **Issuer Hab and registry state:** the issuer's Hab keys and its keripy `Regery`, including the master registry and the independent child registries whose events each batch commits.
-- **Admin side:** master and child registry creation; creation of unpublished child TEL events (issue, revoke, vacuous, and related); `privateHead`, `stageBulk`, `bulkStatus`, and `finalizeBulk`; and the KEL interact that anchors the update seal.
-- **SIT construction and storage:** `stageBulk` validates the staged child events in TEL order, builds the batch update SIT and the cumulative main SIT in an isolated staged overlay, and returns the seal for the issuer KEL interact. Committed SIT nodes and leaves are durable in the registrar's LMDB via keripy `StructSuber` (`RegBaser.sits`, behind `Siter`'s `store` interface). Hierarchical SITs nest the update tree under the main tree.
-- **Publication:** `finalizeBulk` verifies the master disclosure, SIT roots, child events, and the issuer's KEL seal (including the witness threshold on the sealing event), signs the publication reply with the issuer Hab, and commits and publishes the batch. Accepted TEL events and SIT parts are persisted before the batch becomes visible.
-- **Public side:** complete published batches, published member TEL events, and the signed SIT disclosure for observers. Unpublished tips are never exposed.
+- **Admin side:** accept a finished `PublishedBatch` pushed by the issuer wallet, load the issuer KEL, verify the batch with `Regery.ingestSitBatch`, and record it in a durable batch log. Admin reads return accepted batches and master heads.
+- **Verification:** the pushed reply is issuer-signed on `/acdc/bulk/create`, the master seal is in the issuer KEL, and the SIT roots bind the child events. A batch whose anchor is not yet visible is rejected so the wallet can retry.
+- **Public side:** accepted batches after a master sequence cursor, one batch by update SAID, and member TEL events. The registrar only receives finalized batches, so everything it holds for a bulk registry is published.
+- **Restart:** on startup the registrar re-verifies the batch log in master TEL order and rebuilds in-memory SIT state.
 
-**Does not own:** wallet-facing status queries, or witness-like multi-party receipting. There is no registrar pool analogous to a witness pool. Because the registrar holds the issuer Hab keys, the whole process sits inside the issuer's trust boundary and must be protected like the issuer's signing environment.
+**Does not own:** issuer keys, registry creation, SIT construction, KEL anchoring, publication-reply signing, or wallet-facing status queries. There is no registrar pool analogous to a witness pool.
 
-**Admin API (issuer operators and tooling):**
+**Admin API (issuer wallet and tooling):**
 
 | Capability | Role |
 |------------|------|
-| Create / open registries | Bind the master registry and independent child registries to the issuer Hab; the master is anchored before the first batch |
-| Create child events | Issue, revoke, or vacate within a child registry; events are staged and unpublished |
-| `privateHead` | Return the latest staged or accepted event for a registry and whether it is published |
-| `stageBulk` | Build the SIT over the staged events; return the seal and update SAID; batch enters awaiting-anchor |
-| Anchor | The hosted issuer Hab interacts the seal into its KEL; witnesses receipt as usual |
-| `bulkStatus` | Report `awaiting-anchor`, `anchored`, or `published` for an update SAID |
-| `finalizeBulk` | After the anchor is visible and receipted, publish the batch |
+| Push batch | `POST /batches` with optional issuer KEL and the `PublishedBatch` wire object |
+| Read accepted batches | List masters and batches the public side will serve |
 
-**Public API (observers):** `publishedBatches` (the sync unit: ordered, complete batches after a master sequence cursor), `publishedBulk` (one signed disclosure by update SAID), and `publishedTel` (published events of one member registry). Inclusion proofs are not a registrar resource: observers derive them when they ingest a batch. Paths and CESR shapes follow the service README; the roles do not change.
+**Public API (observers):** batches after a master cursor, one batch by update SAID, and member registry TEL. Inclusion proofs are not a registrar resource: observers derive them when they ingest a batch.
 
-**Run shape:** Two HTTP surfaces: **admin** (`--boothost` / `--bootport`) and **public** (`--host` / `--http`). The CLI entry is `kf-registrar start`. The public surface is not a wallet status API. Ordinary non-bulk ingest remains available where useful; the bulk publish path is create events → `stageBulk` → anchor → `finalizeBulk`, all against one running registrar process.
+**Run shape:** Two HTTP surfaces: **admin** (`--boothost` / `--bootport`) and **public** (`--host` / `--http`). The CLI entry is `kf-registrar start`. The public surface is not a wallet status API. Ordinary non-bulk ingest remains available for presentation registries.
 
-**Current limits:**
-
-- A staged batch is held in the registrar process until `finalizeBulk`; both calls must reach the same process. Publication records behind `publishedBatches`, and the pending batch, are in memory; a restart discards a pending batch (the issuer restages) and does not restore publication records. Committed SIT parts and accepted TEL events remain in LMDB.
-- The registrar creates child events itself; it does not accept pre-signed child events from a remote client, and it signs publication replies itself.
-- One pending batch per master registry at a time.
-
-**Depends on:** The issuer's KEL being available (normally via the issuer's witnesses) so `finalizeBulk` and observers can verify anchors. Observers need only the registrar's public URL; no observer introduction or allow-listing is required.
+**Depends on:** The issuer's KEL, supplied with the push, already stored, or fetched from witnesses, so the registrar and observers can verify anchors. Observers need only the registrar's public URL.
 
 **Details:** [kf-registrar README](https://github.com/keri-foundation/kf-registrar/blob/main/README.md)
 
@@ -309,16 +297,16 @@ Sections below follow dependency order: foundational KEL services first, then me
 | **SEDI purpose** | Point-of-validation credential status without contacting the issuer. For SEDI dynamic entitlements, observers are not optional |
 | **Typical count** | One to start; add more for capacity or geographic proximity. Each syncs independently from the registrars it is configured for |
 
-**Owns:** background sync of `publishedBatches` from configured registrars with a per-master cursor; ingest of each **complete** batch, in master TEL order, via `Regery.ingestSitBatch` (the issuer KEL is fetched from witnesses and present locally first); verification of each update against the master-registry event and its seal in the issuer's KEL; eager retrieval of all member registries in the batch; member TEL and `sitProofs` storage; a local verified cache; and answering verifier queries with registry events, SIT inclusion proofs, and the master-registry event and anchor needed to check them.
+**Owns:** background sync of published batches from configured registrars with a per-master cursor; ingest of each **complete** batch, in master TEL order, via `Regery.ingestSitBatch` (the issuer KEL is fetched from witnesses and present locally first); verification of each update against the master-registry event and its seal in the issuer's KEL; eager retrieval of all member registries in the batch; member TEL and `sitProofs` storage; a local verified cache; and answering verifier queries with registry events, SIT inclusion proofs, and the master-registry event and anchor needed to check them.
 
-**Does not own:** the authoritative write path (that is the issuer and its registrar), registrar admin calls (`stageBulk`, `finalizeBulk`, anchoring), blinded-attribute disclosure, or business logic about whether an ACDC satisfies a use case (verifiers still vet presentations).
+**Does not own:** the authoritative write path (that is the issuer wallet), registrar admin pushes, blinded-attribute disclosure, or business logic about whether an ACDC satisfies a use case (verifiers still vet presentations).
 
 **Run shape:** Client-facing HTTP for signed V2 `qry` CESR (routes such as `tels` and `tels/head`, plus proof material for bulk grants). The CLI entry is `kf-observer start`, configured with one or more registrar public URLs and witness URLs for issuer KELs.
 
 **Trust boundary:**
 
 ```text
-verifier  -->  kf-observer  -->  kf-registrar (public: publishedBatches / publishedTel only)
+verifier  -->  kf-observer  -->  kf-registrar (public: published batches and member TEL only)
                    |
                    +--> witness (issuer KEL, to verify master-registry anchors)
 ```
@@ -379,28 +367,24 @@ flowchart LR
 
 ### Publishing credential status through bulk updates
 
-The registrar process holds the issuer Hab, the issuer's `Regery`, unpublished TEL state, and the SITs. One running process carries a batch from create through publish. Citizen presentation wallets do not run this path.
+The issuer wallet holds the issuer Hab, unpublished TEL state, and the SITs. The registrar receives only finished batches. Citizen presentation wallets do not run this path.
 
-1. **Create.** Issuer tooling creates child TEL events (issue, revoke, vacuous) in independent child registries through the admin plane. Events are staged and unpublished.
-2. **Stage.** When the bulk-update window closes, tooling calls `privateHead` (optional) then `stageBulk`. The registrar validates the staged events in TEL order, builds the batch update SIT and the cumulative main SIT, stages the master `bup`, and returns the seal. The batch is awaiting-anchor, still invisible on the public plane.
-3. **Anchor.** The hosted issuer Hab interacts with that seal in the issuer's KEL; witnesses receipt as usual. `bulkStatus` moves from `awaiting-anchor` to `anchored`.
-4. **Finalize.** Tooling calls `finalizeBulk`. The registrar verifies the master disclosure, SIT roots, child events, and the KEL seal (witness threshold included), signs the publication reply, then publishes the batch into `publishedBatches` / `publishedTel` and marks the frontier published.
-5. **Sync and verify.** Each observer polls `publishedBatches` (per-master cursor), ingests each complete batch in master TEL order with `ingestSitBatch` against the issuer KEL it has fetched from witnesses, retrieves all member registries in the batch, stores member TELs and `sitProofs`, and serves verifiers from the local cache.
+1. **Create and stage.** The issuer wallet creates child TEL events and, when the bulk-update window closes, calls `stageBulk` in its own process.
+2. **Anchor and finalize.** The issuer Hab anchors the returned seal in its KEL. After receipts, the wallet calls `finalizeBulk`, which signs the publication reply.
+3. **Push.** The wallet posts the finished `PublishedBatch` to the registrar admin plane. The registrar verifies it and records it.
+4. **Sync and verify.** Each observer polls published batches with a per-master cursor, ingests each complete batch in master TEL order with `ingestSitBatch` against the issuer KEL, stores member TELs and `sitProofs`, and serves verifiers from the local cache.
 
 ```mermaid
 sequenceDiagram
-  participant Op as Issuer tooling
-  participant R as kf-registrar (issuer Hab)
+  participant W as Issuer wallet
   participant Wt as Issuer witnesses
+  participant R as kf-registrar
   participant O as kf-observer
-  Op->>R: Create child TEL events (admin)
-  Op->>R: stageBulk (admin)
-  R-->>Op: Seal, update SAID
-  R->>Wt: Interact: anchor seal in issuer KEL
-  Wt-->>R: Receipts
-  Op->>R: finalizeBulk (admin)
-  R-->>R: publishedBatches / publishedTel
-  O->>R: publishedBatches (public)
+  W->>W: stageBulk, finalizeBulk
+  W->>Wt: Anchor seal in issuer KEL
+  W->>R: Push PublishedBatch (admin)
+  R->>R: Verify and log batch
+  O->>R: Published batches (public)
   O->>Wt: Fetch issuer KEL
   O->>O: ingestSitBatch; store sitProofs
 ```
@@ -423,7 +407,7 @@ Static proof of issuance (the issuer KEL slice and anchors carried in the holder
 | Root-of-trust and chain-of-authority delegations | Issuer AIDs with their own witnesses; ACDCs delivered over IPEX via **mailbox** |
 | Static perpetual proof-of-issuance at presentation | Wallet carries issuer KEL slices and anchors; percolated discovery with no registrar phone-home |
 | Dynamic status (revocation, registry state) | Issuer tooling creates events and runs stage / anchor / finalize on the **registrar**; verifiers query **observer** caches per governance refresh policy |
-| Bulk anchoring of many registry events | Registrar `stageBulk` SIT; the hosted issuer Hab anchors the returned seal in its KEL; `finalizeBulk` publishes; observers sync `publishedBatches` |
+| Bulk anchoring of many registry events | Issuer wallet `stageBulk` SIT; the issuer Hab anchors the seal; `finalizeBulk` publishes; the wallet pushes the batch; observers sync published batches |
 | Bulk issuance of many credentials to many AIDs | The Citizen's primary AID issues a Bulk Issuance Authorization ACDC to the State over IPEX `/bulk` routes, listing the bulk-issued AIDs; the State then runs `/ipex/offer/bulk` to each AID and each `/ipex/agree/bulk` is signed by that AID (see [Part 1: SEDI Bulk Issuance](sedi_guide.md#sedi-bulk-issuance)). Each bulk-issued credential's registry is a child registry committed by a bulk batch |
 | Anti-correlation at point of validation | Verifier to **observer** only; published-only state mixed by the bulk-update window and vacuous events |
 | Asynchronous IPEX issuance and presentation when peers are offline | **Mailbox** store-and-forward after Boot allocation |
@@ -441,7 +425,7 @@ In short, Part 1 defines *what* SEDI entitlements are and how they chain; this p
 | Witness install, config, HTTP API, TOTP receipting | [witness-hk README](https://github.com/keri-foundation/witness-hk/blob/main/README.md) |
 | Watcher install, config, relationship to witnesses | [watcher-hk README](https://github.com/keri-foundation/watcher-hk/blob/main/README.md) |
 | Mailbox boot and public API, wallet introduction path | [kf-mailbox README](https://github.com/keri-foundation/kf-mailbox/blob/main/README.md) |
-| Registrar admin (`stageBulk` / `finalizeBulk`) and public (`publishedBatches`) surfaces | [kf-registrar README](https://github.com/keri-foundation/kf-registrar/blob/main/README.md) |
+| Registrar admin batch push and public batch surfaces | [kf-registrar README](https://github.com/keri-foundation/kf-registrar/blob/main/README.md) |
 | Observer sync, `sitProofs`, and query contract | [kf-observer README](https://github.com/keri-foundation/kf-observer/blob/main/README.md) |
 | Boot discovery, onboarding contract, allocation lifecycle | [kf-boot README](https://github.com/keri-foundation/kf-boot/blob/main/README.md) |
 | Python KERI reference implementation | [keripy](https://github.com/WebOfTrust/keripy) |

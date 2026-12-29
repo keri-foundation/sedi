@@ -79,6 +79,6 @@ The container entrypoints use the same settings described in [Part 3: Service Co
 | TLS | None | TLS in front of `kf-boot`, and in front of other public surfaces as required |
 | Boot and admin ports | Published on localhost for convenience | Reachable only from `kf-boot`, issuer tooling, and operators |
 | Packages | Editable installs from local working trees | Pinned installs from the service repositories |
-| Operators | One | Registrar (which holds the issuer Hab) inside the issuer's trust boundary; issuer tooling drives admin (`stageBulk` / `finalizeBulk`); observers run independently |
+| Operators | One | Registrar inside the issuer's trust boundary; the issuer wallet builds batches and pushes them to the registrar admin plane; observers run independently |
 
 When moving from Docker to real hosts, keep the same separation of settings: set the public URLs to addresses wallets can route to, the boot URLs to addresses `kf-boot` can route to, and the registrar admin URL to an address only issuer tooling can reach. Point local issuer tooling at `http://127.0.0.1:6631/` for admin calls; observers sync from `http://127.0.0.1:6632/`.

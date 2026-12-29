@@ -11,7 +11,7 @@ The guide is a collection of documents in this repository. Each part stands on i
 | Part | Document | What it covers | Primary audience |
 |------|----------|----------------|------------------|
 | 1 | [SEDI Credentials and Exchange](sedi_guide.md) | KERI / CESR / ACDC / IPEX foundations; perpetual identity; root-of-trust and chain-of-authority; identity assurance; graduated disclosure; the SEDI ACDC schemas; bulk updates with SITs and a master registry; IPEX issuance and presentation examples | State agencies and agents, architects, wallet and verifier developers |
-| 2 | [KERI Infrastructure Stack](keri_stack_guide.md) | Core KERI concepts, client roles, each infrastructure service (witness, watcher, mailbox, registrar, observer, boot), the bulk publish path (create events, `stageBulk`, anchor, `finalizeBulk`), observer sync of `publishedBatches`, and how they map to SEDI workflows | Architects, platform engineers |
+| 2 | [KERI Infrastructure Stack](keri_stack_guide.md) | Core KERI concepts, client roles, each infrastructure service (witness, watcher, mailbox, registrar, observer, boot), the bulk publish path, observer sync of published batches, and how they map to SEDI workflows | Architects, platform engineers |
 | 3 | [Deploying the KERI Stack](deployment_guide.md) | Host-agnostic deployment: topology and sizing, admin vs public planes (including registrar admin for issuer tooling), per-service configuration, exposure rules, bring-up order, verification, and operations | Platform and operations engineers |
 
 | Supplement | Document | Status |
