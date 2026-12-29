@@ -64,7 +64,7 @@ These are practical defaults for an operational pool, not protocol minimums. Adj
 | `witopnet` | **4** | Four witness backends let `kf-boot` offer a `3-of-4` witness threshold. Place each in a separate failure domain |
 | `watopnet` | **At least 1**; one per witness host is common | `kf-boot` allocates against a single configured watcher backend. Others are useful as independent watchers for relying parties |
 | `kf-mailbox` | **1** | Scale out if store-and-forward volume demands it |
-| `kf-registrar` | **1 per issuer deployment** | Serves both bulk-updated and ordinary registries. The issuer wallet builds and finalizes batches; the registrar (registry service) verifies pushed batches and serves them. Admin plane is issuer-facing; public plane is observer-facing, never wallet status |
+| `kf-registrar` | **1 per issuer deployment** | Serves both bulk-updated and ordinary registries. The issuer wallet builds and finalizes batches; the registrar (registry service) verifies pushed batches and serves them. Admin plane is issuer-facing. Private plane is issuer- and issuee-facing for authenticated registry-status reads. Public plane is observer-facing published state |
 | `kf-observer` | **1 or more** | Client-facing for status and SIT proofs. Add instances for capacity or geographic proximity; each syncs published batches independently |
 | `kf-boot` | **1 per pool** | Single onboarding and account authority, behind TLS |
 
@@ -73,7 +73,7 @@ These are practical defaults for an operational pool, not protocol minimums. Adj
 SEDI separates responsibilities, and the deployment should reflect that:
 
 - **Witnesses and watchers** may be operated by the State, by a hosting provider on its behalf, or by independent operators. Issuers (the Root AID, Organizational Units, Issuing Agents) designate their own witnesses.
-- The **registrar** is operated by or for an **issuer**. It holds no issuer keys. The issuer wallet builds credential trees, anchors seals, signs publication replies, and pushes finished batches through the admin plane.
+- The **registrar** is operated by or for an **issuer**. It holds no issuer keys. The issuer wallet bulk-anchors grouped registry events, builds credential trees, anchors update seals, signs publication replies, and pushes finished batches through the admin plane. Issuee wallets reach the registrar private plane to verify a bulk anchor before admit.
 - **Observers** are operated by or for **verifiers** and the wider ecosystem. They need only the registrar's public URL and witness access, and need not share an operator, network, or host with the registrar. Independent operation is what makes observers an effective privacy barrier between verifiers and issuers.
 - **kf-boot** and **kf-mailbox** belong to whoever offers hosted onboarding to wallets.
 
@@ -100,6 +100,7 @@ This section contains the most important consistency rules in the deployment. Mo
 |------|---------|---------------|
 | **Boot** | `kf-boot` calling witness, watcher, and mailbox management APIs | Witness and watcher `--boothost` / `--bootport`; mailbox `--boot-host` / `--boot-port`; `boot_url` entries in `kf-boot` configuration |
 | **Admin** | Issuer wallet and operators pushing finished bulk batches and reading accepted batches | Registrar `--boothost` / `--bootport` |
+| **Private** | Issuee wallets polling bulk-anchor status, and the issuer reading registry status for its own registries | Registrar private API, reachable by authenticated issuee wallets |
 | **Public** | Wallets, verifiers, observers, and allocation payloads | `curls` in each service's KERI configuration; mailbox `--public-url`; `public_url` entries in `kf-boot` configuration |
 
 Rules:
@@ -107,8 +108,8 @@ Rules:
 1. Each witness `public_url` given to `kf-boot` must equal `witopnet.curls[0]` in that witness's configuration (the same string; be consistent about trailing slashes).
 2. The watcher public URL given to `kf-boot` must equal `watopnet.curls[0]` in that watcher's configuration.
 3. The mailbox public URL wallets receive comes from the mailbox's own `--public-url`, not from `kf-boot`. It must be reachable by clients.
-4. Boot and public URLs need not share a hostname. **Boot** must be reachable from `kf-boot`. **Admin** must be reachable from issuer tooling. **Public** must be reachable from clients (and from observers for the registrar).
-5. Bind public HTTP listeners to an interface clients can reach. Bind boot and admin listeners to an operator-only interface or restrict them with network policy.
+4. Boot and public URLs need not share a hostname. **Boot** must be reachable from `kf-boot`. **Admin** must be reachable from issuer tooling. **Private** registrar reads must be reachable from issuee wallets. **Public** must be reachable from clients (and from observers for the registrar).
+5. Bind public HTTP listeners to an interface clients can reach. Bind the registrar private listener so issuee wallets can reach it, and authenticate every private read by AID. Bind boot and admin listeners to an operator-only interface or restrict them with network policy.
 6. If you serve a public surface over HTTPS, put the `https://` URL in `curls` and in the matching `kf-boot` `public_url`, and terminate TLS in front of that listener. Change both together.
 
 Keep the bind address and the advertised URL as separate settings even when they look the same. They diverge as soon as clients reach a service through NAT, a load balancer, a CDN, or published container ports.
@@ -124,11 +125,12 @@ Keep the bind address and the advertised URL as separate settings even when they
 | `kf-mailbox` | Boot | 6731 | `kf-boot` only |
 | `kf-mailbox` | Public | 6732 | Wallets, verifiers |
 | `kf-registrar` | Admin | 6631 | Issuer tooling and operators only |
+| `kf-registrar` | Private | private listener | Issuee wallets and the issuer, signed by AID |
 | `kf-registrar` | Public | 6632 | Observers syncing published batches |
 | `kf-observer` | Public | 6633 | Verifiers and wallets |
 | `kf-boot` | HTTP | 9723 | The local TLS terminator only; clients reach it through HTTPS |
 
-Ports are configurable. Never expose boot or admin ports to the public internet. Tighten public ports to known client networks when you can.
+Ports are configurable. Keep boot and admin ports off the public internet. The registrar private listener must be reachable by issuee wallets and authenticated by AID. Tighten public ports to known client networks when you can.
 
 ## Service Configuration
 
@@ -240,7 +242,7 @@ kf-registrar start \
 
 The registrar has its own keystore. `--passcode` takes a long-lived 22-character passcode (bran) so `--no-prompt` can reopen the same keystore after a restart. Generate it once, keep it in your secret store, and inject it as `KERI_PASSCODE` through the process supervisor. Do not write it into scripts or configuration files. Some operators format the bran with hyphens for readability; strip them before passing it.
 
-The admin listener (`--boothost` / `--bootport`) accepts finished `PublishedBatch` pushes from the issuer wallet and returns accepted batches. The public listener (`--host` / `--http`, advertised in `curls`) serves accepted batches, one batch by update SAID, and member TEL events. Unpublished tips stay in the issuer wallet and never appear on the public plane. The registrar keystore is the service identity, not the issuer's signing keys.
+The admin listener (`--boothost` / `--bootport`) accepts finished `PublishedBatch` pushes from the issuer wallet and returns accepted batches. The private API answers authenticated registry-status reads for the issuer and the issuee of that registry, including bulk-anchor state before the next bulk update. The public listener (`--host` / `--http`, advertised in `curls`) serves accepted batches, one batch by update SAID, and member TEL events. Anchored-but-not-yet-updated tips stay off the public plane. The registrar keystore is the service identity, not the issuer's signing keys.
 
 Run one registrar process per issuer. Accepted batches are durable. On restart the registrar re-verifies the batch log and resumes serving. See [Part 2: Publishing credential status through bulk updates](keri_stack_guide.md#publishing-credential-status-through-bulk-updates).
 
@@ -267,7 +269,7 @@ Configuration file `<config-dir>/keri/cf/kf-observer.json`:
 }
 ```
 
-`registrars` lists the public URLs of the registrars this observer syncs from (public plane only—never the admin port). Sync uses published batches as the unit of work, then member TELs and proofs as needed. `witnesses` lists witness public URLs used to fetch issuer KELs for anchor verification. The `kram` block configures KRAM timeliness windows for signed queries; see the kf-observer README before changing it.
+`registrars` lists the public URLs of the registrars this observer syncs from (public plane only, not the admin or private ports). Sync uses published batches as the unit of work, then member TELs and proofs as needed. `witnesses` lists witness public URLs used to fetch issuer KELs for anchor verification. The `kram` block configures KRAM timeliness windows for signed queries; see the kf-observer README before changing it.
 
 Start:
 
@@ -343,17 +345,18 @@ Apply the exposure rules from [Default ports and exposure](#default-ports-and-ex
 
 - Admit witness, watcher, and mailbox boot ports only from the `kf-boot` host, including the case where `kf-boot` shares a host with them.
 - Admit the registrar admin port only from issuer tooling host(s) and operators.
+- Make the registrar private API reachable by issuee wallets, and require each read to be signed by the issuer or issuee AID of the requested registry.
 - Do not expose the `kf-boot` port directly; expose only the TLS terminator.
 
 ## Bring-up Order
 
 1. **Witnesses (`witopnet`)** in every failure domain, with correct `curls`.
 2. **Watchers (`watopnet`)**, after the witnesses on the same host.
-3. **Registrar (`kf-registrar`)**. Confirm the public surface answers and the admin surface is reachable only from the issuer tooling network.
+3. **Registrar (`kf-registrar`)**. Confirm the public surface answers, the admin surface is reachable only from the issuer tooling network, and the private surface is reachable by issuee wallets and refuses unsigned or unauthorized reads.
 4. **Observer (`kf-observer`)**, configured with the registrar's public URL and witness URLs. Confirm published-batch sync progresses once the issuer has published.
 5. **Mailbox (`kf-mailbox`)**.
 6. **Boot (`kf-boot`)** last among infrastructure services, so every witness, watcher, and mailbox boot URL it allocates against is already reachable.
-7. **Clients.** Point wallets at Boot discovery, complete onboarding, and use the returned public endpoints. Point the issuer wallet at the registrar admin URL to push finished batches. Point status queries at an observer, never the registrar.
+7. **Clients.** Point wallets at Boot discovery, complete onboarding, and use the returned public endpoints. Point the issuer wallet at the registrar admin URL to push finished batches. Point bulk-issuance admit checks at the registrar private API. Point presentation and public status queries at an observer.
 
 ```mermaid
 flowchart LR
@@ -388,8 +391,9 @@ End-to-end checks:
 
 - A test onboarding allocation returns public witness, watcher, and mailbox URLs that exactly match the configured `curls` and `--public-url`.
 - After the issuer wallet stages, anchors, finalizes, and pushes a batch, the observer syncs that batch without errors, and a signed query to the observer for a known registry returns verified registry events with SIT proofs, or the documented not-found or pending status.
+- After a bulk anchor, the issuee wallet can read that registry's private status with a signed AID query, and a verifier AID is refused.
 - Staged (unpublished) events are invisible on the registrar public plane and absent from observer answers.
-- No holder or verifier path requires contacting the registrar; only issuer tooling uses the admin plane.
+- Presentation and public status queries use an observer. Issuer tooling uses the admin plane to push finished batches.
 
 Troubleshooting:
 
@@ -404,15 +408,16 @@ Troubleshooting:
 - **Logs.** Rotate or cap service logs.
 - **Moving the allocation watcher.** Change `KF_BOOT_WAT_BOOT_URL` and `KF_BOOT_WAT_PUBLIC_URL` to the new watcher and restart `kf-boot`. Existing accounts keep the watcher they were given.
 - **Moving the mailbox.** Change `KF_BOOT_MBX_BOOT_URL`, admit the new boot port only from `kf-boot`, and make sure the new `--public-url` is reachable by wallets.
-- **Bulk-update window.** The issuer's bulk-update period is governance configuration. The issuer wallet closes the window with `stageBulk` / `finalizeBulk` and pushes the batch, on a schedule that satisfies the revocation SLA, and observer refresh is sized to match (see [Part 1](sedi_guide.md#static-perpetual-proof-of-issuance-versus-dynamic-proof-of-state)).
+- **Bulk-anchor period and bulk-update window.** The issuer's bulk-anchor period and bulk-update period are governance configuration and need not match. The issuer wallet bulk-anchors grouped registry events so issuees can verify registration, then closes the update window with `stageBulk` / `finalizeBulk` and pushes the batch, on a schedule that satisfies the revocation SLA. Observer refresh is sized to the update window (see [Part 1](sedi_guide.md#static-perpetual-proof-of-issuance-versus-dynamic-proof-of-state)).
 - **Allocation retries.** `kf-boot` allocations are designed to be retried safely. Follow the kf-boot README "State And Retry Rules" rather than cleaning up partial state by hand.
 
 ## Invariants
 
-- Boot and admin surfaces are for `kf-boot`, issuers, and operators, never for end-user wallets.
+- Boot surfaces are for `kf-boot` and operators. Registrar admin is for issuer tooling that pushes finished batches.
 - Advertised public URLs (`curls`, `--public-url`, and `kf-boot` `public_url` entries) must match what clients can actually reach.
-- The registrar is never client-facing for status. Verifiers and holder wallets use observers.
+- Presentation and public credential status go to observers. Verifiers do not query the registrar.
+- The registrar private API is reachable by issuee wallets. Only the issuer and the issuee of a registry may read that registry's private status, authenticated by AID.
 - Only the issuer wallet uses the registrar admin plane to push finished batches.
-- The registrar holds no issuer keys and never signs or anchors bulk updates.
+- The registrar holds no issuer keys and does not sign or anchor bulk updates.
 - Only accepted published batches are visible on the registrar's public side.
 - `kf-boot` does not stand up or configure the registrar or observer.
